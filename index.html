@@ -7256,9 +7256,17 @@ function parseInter(pages,all){
       desc:p?parcTag(desc,p[1],p[2]):desc,shop:"",cents:moneyC(c[k].s)});
   }
   /* total do banco e o que ficou da fatura anterior (pagamento parcial): o saldo entra como um item, senão a soma não bate */
-  let total=null,pend=0;
+  let total=null,pend=0,antec=0;
   for(const pg of pages) for(const ln of pdfLines(pg)){const t=ln.cells.map(c=>c.s).join(" "), v=ln.cells.length>1?moneyC(ln.cells[ln.cells.length-1].s):null;if(v==null)continue;
-    if(/^Valor pendente do m[eê]s anterior\b/i.test(t))pend=v;else if(/^Fatura atual\b/i.test(t))total=v}
+    if(/^Valor pendente do m[eê]s anterior\b/i.test(t))pend=v;else if(/^Fatura atual\b/i.test(t))total=v;else if(/^Valor antecipado\b/i.test(t))antec=v}
+  /* 30/11/2026: "PAGAMENTO ON LINE" depois do vencimento da fatura anterior é pagamento antecipado desta (o banco abate: "Valor antecipado").
+     Antes era ignorado e a fatura no app ficava maior que a do banco. O pagamento até o vencimento anterior paga a fatura anterior e não conta.
+     Só vale se a soma não passa do "Valor antecipado" do banco (aceita 2 centavos). */
+  if(antec>0&&due){
+    const pd=shiftYM(due.slice(0,7),-1)+due.slice(7);
+    const pays=rows.filter(r=>r.cents<0&&/^PAGAMENTO\b/i.test(r.desc)&&r.date>pd), sp=-pays.reduce((s,r)=>s+r.cents,0);
+    if(sp>0&&sp<=antec+2) pays.forEach(r=>{r.adv=true;r.desc="Pagamento antecipado"});
+  }
   if(pend>0) rows.push({date:due?shiftYM(due.slice(0,7),-1)+due.slice(7):rows.length?rows[0].date:today(),desc:"Saldo da fatura anterior",shop:"",cents:pend,prev:true});
   const cm=/Data de corte:?\s*(\d{2})\/\d{2}\/\d{4}/i.exec(all);
   return {bank:"Inter",due,rows,total,close:cm?+cm[1]:0};
@@ -7440,6 +7448,7 @@ function catLearnSet(t,d,cat){const k=learnK(t,d);if(k.length<4)return;const L={
 const titleCase=s=>s.toLowerCase().replace(/(^|\s|-)(\p{L})/gu,(m,a,b)=>a+b.toUpperCase());
 function invoiceEntry(r){
   if(r.prev) return {name:"Saldo da fatura anterior",cat:"cartao",parc:"",fee:false};
+  if(r.adv) return {name:"Pagamento antecipado",cat:"cartao",parc:"",fee:false};
   if(/PARCELAMENTO DE FATURA|FATURA PARCELADA/i.test(r.desc)){const pm=/Parc\.?\s*(\d+)\s*\/\s*(\d+)/i.exec(r.desc);return {name:"Parcelamento da fatura",cat:"cartao",parc:pm?`${+pm[1]}/${+pm[2]}`:"",fee:false}}
   const pm=/Parc\.?\s*(\d+)\s*\/\s*(\d+)/i.exec(r.desc);
   const fee=/^(IOF|Juros|Multa|ANUIDADE|AVAL|Tarifa|Encargo)/i.test(r.desc);
@@ -8920,7 +8929,7 @@ function guessDueYM(card,rows){
 function buildImp(card,r){
   const dueYM=r.due?r.due.slice(0,7):guessDueYM(card,r.rows);
   const dd=r.due?+r.due.slice(8):dueOf(card)||10, bill=shiftYM(dueYM,-dueShift(dd));
-  const debits=r.rows.filter(x=>x.cents>0), credits=r.rows.filter(x=>x.cents<0);
+  const debits=r.rows.filter(x=>x.cents>0||x.adv), credits=r.rows.filter(x=>x.cents<0&&!x.adv);
   const tag=(r.pfx||"fatura-")+(r.due||bill), dueEff=r.due||dueDateOf(dd,bill);
   const o={card,pfx:r.pfx||"",due:r.due,bank:r.bank,total:r.total,close:r.close||0,bill,guess:!r.due,
     again:items.some(x=>cardOf(x)===card&&x.imp===tag),future:true,replace:true,full:true,

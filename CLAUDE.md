@@ -87,6 +87,7 @@ card?, parc?:"i/n", group?, createdAt}`
   "PAGAMENTO DE FATURA" ignorado, crédito/estorno cancela a compra de mesmo valor; "Total da fatura" vira `r.total` e
   "Fatura anterior" + "Pagamento recebido" > 0 vira "Saldo da fatura anterior". O texto bruto do PicPay vem fora de
   ordem: usar `pdfLines`.
+  **Inter, pagamento antecipado** (30/11/2026): "PAGAMENTO ON LINE" depois do vencimento da fatura anterior, somando até o "Valor antecipado" do resumo, vira item negativo "Pagamento antecipado" (`r.adv`, cat `cartao`) e entra na soma da fatura (antes era ignorado como pagamento e a soma passava do valor do banco). O pagamento até o vencimento anterior continua ignorado.
   Pan: o "Resumo das faturas" (anterior, pago, lançamentos, total) faz o mesmo: anterior − pago > 0 vira "Saldo da fatura
   anterior" e o total vira `r.total`. Anuidade parcelada vem como "04-12" no fim do nome → parcela 4/12.
   **Fatura parcelada:** crédito do valor financiado (`FIN_RE`: "VL FAT EF", "Parcelamento de fatura"…) na fatura nova →
