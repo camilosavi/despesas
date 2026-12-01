@@ -2866,7 +2866,7 @@ async function trGo(){
   if(f===t){trSheet("Escolha duas contas diferentes.");return}
   if(!c){trSheet("Digite o valor.");return}
   const id="t"+Date.now()+Math.random().toString(36).slice(2,5);
-  await saveCfg({transf:[...(cfg.transf||[]),{id,ts:Date.now(),date:today(),from:f,to:t,cents:c}].slice(-60)});
+  await saveCfg({transf:[...(cfg.transf||[]),{id,ts:Date.now(),date:today(),from:f,to:t,cents:c}].slice(-400)});
   closeSheets();toast("Transferido",true);render();
 }
 async function setAcctBal(name,cents){
@@ -3308,6 +3308,9 @@ function walCardRows(){
     return row(c,[f!=null?(f<0?`passou ${R(-f)} do limite`:`livre ${R(f)}`):"",due].filter(Boolean).join(" · "),R(tot),f!=null&&f<0)}).join("")+
     B.map(b=>{const v=benBal(b), nx=benNext(b);return row(b.name,nx?`crédito ${fmtDM(nx)}`:"vale",R(v),v<0)}).join("");
 }
+/* o que esta conta recebeu / mandou para as outras contas dele neste mês (cfg.transf) */
+const acTrTxt=a=>{const ym=curYM(),L=(cfg.transf||[]).filter(t=>(t.date||"").startsWith(ym)),inn=L.filter(t=>t.to===a.name).reduce((s,t)=>s+t.cents,0),out=L.filter(t=>t.from===a.name).reduce((s,t)=>s+t.cents,0);
+  return [a.auto&&!a.cents?"informe o saldo":"",inn?`recebeu ${R(inn)} das suas contas`:"",out?`mandou ${R(out)} para suas contas`:""].filter(Boolean).join(" · ")};
 function contaBlock(withCards){
   const ym=curYM(), mn=monthLabel(ym).split(" ")[0].toLowerCase(), A=accts();
   if(acDraft) return `<section><h2>Saldo na conta</h2><div class="card rate"><div class="src">Veja o saldo no app do banco e digite aqui. Fica só neste aparelho.</div>`+
@@ -3322,7 +3325,7 @@ function contaBlock(withCards){
   const ext=`<span class="h2act"><label class="lk" style="cursor:pointer">Extrato<input type="file" class="pdfany" accept="application/pdf,.pdf,.ofx,.qfx,application/x-ofx,application/vnd.intu.qfx,.csv,text/csv,text/plain" hidden></label>${acctsR().length>1?`<button class="lk" id="trOpen">Transferir</button>`:""}<button id="acEdit">Atualizar</button></span>`;
   /* banco limpo (out/2026): uma linha por conta e cartões unificados */
   if(withCards||!IS_WIDE.matches) return `<section id="acSec"><h2>${withCards?"Contas e cartões":"Na conta"} ${ext}</h2><div class="card">`+
-    A.map(a=>`<div class="acone">${a.name?cardBadge(a.name):`<span class="fi acfi">?</span>`}<span class="t"><b>${esc(a.name||"Conta")}</b><span>${[a.at?`atualizado ${a.at===today()?"hoje":fmtDate(a.at)}`:"",acEqTxt(a)].filter(Boolean).join(" · ")}</span></span><span class="v">${acVal(a)}</span></div>`).join("")+
+    A.map(a=>`<div class="acone">${a.name?cardBadge(a.name):`<span class="fi acfi">?</span>`}<span class="t"><b>${esc(a.name||"Conta")}</b><span>${[a.at?`atualizado ${a.at===today()?"hoje":fmtDate(a.at)}`:"",acEqTxt(a),acTrTxt(a)].filter(Boolean).join(" · ")}</span></span><span class="v">${acVal(a)}</span></div>`).join("")+
     (acctsR().length>1?`<div class="acone"><span class="t"><b>Total</b></span><span class="v">${R(tot)}</span></div>`:"")+
     (after<0?`<div class="limwarn over" style="font-size:.88rem">O saldo não cobre o que falta pagar em ${mn}. Faltam ${R(-after)}.</div>`:"")+
     (old?`<div class="hint">Saldo de ${fmtDate(at)}. Toque em Atualizar para conferir com o banco.</div>`:"")+
@@ -7694,8 +7697,11 @@ const MES_LONG={janeiro:1,fevereiro:2,"março":3,marco:3,abril:4,maio:5,junho:6,
    Pix: "Cp :99999999-NOME" (ou "237 328 1393014 NOME" na portabilidade de salário) → quem; compra no débito: "No estabelecimento LOJA" → loja */
 function extRow(date,cents,kind,det){
   const who=/^(?:Cp\s*:\s*)?[\d ]+-?\s*(.+)$/.exec(det), shop=/^No estabelecimento\s+(.+)$/i.exec(det);
-  return {date,cents,kind,det,who:shop?"":who?who[1].trim():det,shop:shop?shop[1].trim():""};
+  const cp=/^Cp\s*:\s*(\d{8})\b/.exec(det);
+  return {date,cents,kind,det,who:shop?"":who?who[1].trim():det,shop:shop?shop[1].trim():"",isp:cp?cp[1]:""};
 }
+/* código do banco no Pix do Inter ("Cp :60746948-NOME" = ISPB do banco da outra ponta) → nome igual ao de BANK_PICK (03/12/2026, pedido dele: movimentação para outras contas dele) */
+const ISPB={"00000000":"Banco do Brasil","00360305":"Caixa","60746948":"Bradesco","60701190":"Itaú","90400888":"Santander","18236120":"Nubank","00416968":"Inter","31872495":"C6","10573521":"Mercado Pago","22896431":"PicPay","08561701":"PagBank","30306294":"BTG","02332886":"XP","20855875":"Neon","59285411":"Pan"};
 /* "Crédito liberado · Pix no Crédito" e o Pix enviado do mesmo valor no mesmo dia: o valor vai na fatura do cartão, não na conta */
 function markPixCred(rows){
   rows.forEach(r=>{if(/cr[eé]dito liberado/i.test(fold(r.kind))&&/pix no cr[eé]dito/i.test(fold(r.det)||fold(r.who))){
@@ -7756,7 +7762,11 @@ function extPlan(e){
     if(/sal[aá]rio/.test(k)){const sh=items.find(x=>typeOf(x)==="rec"&&x.cat==="sal"&&closeC(x.cents,cents)&&Math.abs((new Date(x.fell||x.date)-new Date(r.date))/864e5)<=5);
       return {...base,act:sh?"done":"skip",match:sh?sh.id:undefined,note:sh?`já lançado como “${cleanDesc(sh)}”`:"salário: lance pelo holerite (o valor líquido é o do holerite)"}}
     const selfT=r.self||r.who&&me.some(n=>n&&(fold(r.who)===n||fold(r.who).startsWith(n.split(" ").slice(0,2).join(" "))));
-    if(selfT) return {...base,act:"skip",note:out?"transferência para outra conta sua":"transferência de outra conta sua"};
+    if(selfT){const bk=ISPB[r.isp]||"", other=bk&&fold(bk)!==fold(e.bank)?bk:"", tg=`transf-${e.bank}-${r.date}-${r.cents}-${r.isp||"x"}`;
+      if(other){
+        if((cfg.transf||[]).some(t=>t.imp===tg)) return {...base,act:"done",note:`transferência ${out?"para":"de"} ${other} já registrada`};
+        return {...base,act:"transf",on:true,from:out?e.bank:other,to:out?other:e.bank,imp:tg,lbl:out?`Para sua conta ${other}`:`Da sua conta ${other}`,note:`transferência ${out?"para":"de"} sua conta ${other} (não é despesa nem receita)`}}
+      return {...base,act:"skip",note:`${out?"transferência para outra conta sua":"transferência de outra conta sua"}${r.isp&&!bk?` (banco ${r.isp})`:""}`}}
     if(/resgate|aplica|cdb|poupan|invest/.test(k+" "+fold(r.det))) return {...base,act:"skip",note:"investimento"};
     if(/fatura|parcelamento/.test(k+" "+fold(r.det))){const b=billPaidBy(e,r,cents);
       if(b&&b.ids.length&&closeC(b.sum,cents)) return {...base,act:"payBill",on:true,ids:b.ids,note:`dá baixa na fatura ${b.card} de ${shortMonth(b.ym)}`};
@@ -7783,16 +7793,16 @@ function extRender(){
   const e=ext, P=e.plan, A=accts(), acc=A.find(a=>fold(a.name)===fold(e.bank))||A.find(a=>fold(a.name).includes(fold(e.bank)));
   const older=acc&&(acc.atTs||0)>e.atTs;
   const vis=P.filter(p=>p.act!=="old"), nOld=P.length-vis.length;
-  const ins=vis.filter(p=>p.type==="rec"&&p.act!=="skip").reduce((s,p)=>s+p.cents,0), outs=vis.filter(p=>p.type==="desp"&&p.act!=="skip").reduce((s,p)=>s+p.cents,0);
-  const row=p=>{const[,m,d]=p.date.split("-"), can=p.act==="add"||p.act==="pay"||p.act==="payBill";
-    return `<label class="irow ${p.on?"":can?"off":"exskip"}"><input type="checkbox" data-ext="${p.i}" ${p.on?"checked":""} ${can?"":"disabled"}><span class="d">${esc(p.desc||p.lbl)}</span><span class="v ${p.type==="rec"?"pos":""}">${p.type==="rec"?"+ ":"− "}${R(p.cents)}</span><span class="m">${d}/${m}${p.act==="add"?` · ${esc(catOf(p.cat,p.type).n)} · ${esc(p.pay)}`:p.note?` · ${esc(p.note)}`:""}</span></label>`};
-  const nAdd=P.filter(p=>p.on&&p.act==="add").length, nPay=P.filter(p=>p.on&&(p.act==="pay"||p.act==="payBill")).length;
+  const cnt=p=>p.act!=="skip"&&p.act!=="transf", ins=vis.filter(p=>p.type==="rec"&&cnt(p)).reduce((s,p)=>s+p.cents,0), outs=vis.filter(p=>p.type==="desp"&&cnt(p)).reduce((s,p)=>s+p.cents,0);
+  const row=p=>{const[,m,d]=p.date.split("-"), can=p.act==="add"||p.act==="pay"||p.act==="payBill"||p.act==="transf";
+    return `<label class="irow ${p.on?"":can?"off":"exskip"}"><input type="checkbox" data-ext="${p.i}" ${p.on?"checked":""} ${can?"":"disabled"}><span class="d">${esc(p.desc||p.lbl)}</span><span class="v ${p.type==="rec"&&p.act!=="transf"?"pos":""}">${p.act==="transf"?"⇄ ":p.type==="rec"?"+ ":"− "}${R(p.cents)}</span><span class="m">${d}/${m}${p.act==="add"?` · ${esc(catOf(p.cat,p.type).n)} · ${esc(p.pay)}`:p.note?` · ${esc(p.note)}`:""}</span></label>`};
+  const nAdd=P.filter(p=>p.on&&p.act==="add").length, nPay=P.filter(p=>p.on&&(p.act==="pay"||p.act==="payBill")).length, nTr=P.filter(p=>p.on&&p.act==="transf").length;
   $("diagSheet").innerHTML=`<div class="grip"></div><h3><span>Extrato ${esc(e.bank)}</span><button type="button" class="x" data-close aria-label="Fechar">✕</button></h3>
   ${e.bal!=null?`<div class="imphead"><b>${R(e.bal)}</b><span class="hint">saldo em ${fmtDM(e.at)}${e.from?` · extrato de ${fmtDM(e.from)} a ${fmtDM(e.to)}`:""}</span></div>
   <label class="check"><input type="checkbox" id="exBal" ${e.setBal&&!older?"checked":""} ${older?"disabled":""}> ${older?`O saldo na conta ${esc(acc.name)} é mais novo que este extrato`:`Usar como Saldo na conta ${esc(acc?acc.name:e.bank)}${acc?` (hoje: ${R(acc.cents)})`:""}`}</label>`:""}
   <p class="hint" style="margin:8px 0">Desde ${shortMonth(MIN_YM)}: entrou ${R(ins)}, saiu ${R(outs)} (sem transferências suas, investimento e fatura).${nOld?` ${nOld} ${nOld===1?"movimento":"movimentos"} antes disso ficam de fora.`:""}</p>
   <div class="card" style="padding:0 14px;margin:0 0 12px">${vis.map(row).join("")||`<p class="hint" style="padding:12px 0">Nenhum movimento a partir de ${shortMonth(MIN_YM)}.</p>`}</div>
-  <div class="row"><button type="button" class="btn primary" id="exGo">${[nAdd?`Lançar ${nAdd}`:"",nPay?`marcar ${nPay} pago${nPay>1?"s":""}`:"",""].filter(Boolean).join(" e ")||"Só atualizar o saldo"}</button></div>`;
+  <div class="row"><button type="button" class="btn primary" id="exGo">${[nAdd?`Lançar ${nAdd}`:"",nPay?`marcar ${nPay} pago${nPay>1?"s":""}`:"",nTr?`registrar ${nTr} transferência${nTr>1?"s":""}`:""].filter(Boolean).join(" e ")||"Só atualizar o saldo"}</button></div>`;
 }
 async function extApply(btn){
   const e=ext;if(!e)return;btn.disabled=true;
@@ -7809,7 +7819,15 @@ async function extApply(btn){
       const row={name:e.bank,cents:e.bal,at:e.at,atTs:e.atTs};
       if(j>=0) A[j]={...A[j],...row,name:A[j].name}; else A.push({id:"a"+Date.now(),...row});
       await saveCfg({accts:A});}
-    ext=null;closeSheets();go("pHome");toast(n?`${n} ${n===1?"movimento":"movimentos"} no app · saldo atualizado`:"Saldo atualizado",true);
+    /* transferências para outras contas dele: cria a conta que faltar (saldo 0, ele informa depois) e registra em cfg.transf (não é receita nem despesa) */
+    const trs=e.plan.filter(p=>p.on&&p.act==="transf"), made=[];
+    if(trs.length){
+      const A=accts().map(a=>({...a})), has=nm=>A.some(a=>fold(a.name)===fold(nm)), at=e.setBal&&e.bal!=null&&$("exBal")&&$("exBal").checked?{at:e.at,atTs:e.atTs}:{at:today(),atTs:accTs()||Date.now()};
+      for(const p of trs) for(const nm of [p.from,p.to]) if(!has(nm)){A.push({id:"a"+Date.now()+Math.random().toString(36).slice(2,5),name:nm,cents:0,auto:true,...at});made.push(nm)}
+      const T=[...(cfg.transf||[])];
+      for(const p of trs){if(T.some(t=>t.imp===p.imp))continue;T.push({id:"t"+Date.now()+Math.random().toString(36).slice(2,5),ts:midnight(p.date),date:p.date,from:p.from,to:p.to,cents:p.cents,imp:p.imp});n++}
+      await saveCfg({accts:A,transf:T.slice(-400)});}
+    ext=null;closeSheets();go("pHome");toast(made.length?`Conta ${made.join(" e ")} criada: informe o saldo dela em Contas`:n?`${n} ${n===1?"movimento":"movimentos"} no app · saldo atualizado`:"Saldo atualizado",true);
   }catch(err){btn.disabled=false;toast("Parou no meio. Abra o extrato de novo: o que já entrou fica marcado.")}
 }
 function parseConta(pages){
