@@ -6598,6 +6598,8 @@ document.addEventListener("change",e=>{
   if(e.target.id==="azPixNm"&&azOpen){const v=e.target.value.trim();azSave(azList().map(p=>p.id!==azOpen?p:{...p,pix:v}),v?"Nome no Pix salvo":"");return}
   if(e.target.id==="svCur")svEqHint();
   if(e.target.id==="svBk"||e.target.id==="mvBk"){const n=$(e.target.id+"New");if(n){n.hidden=e.target.value!=="__new";if(!n.hidden)n.focus()}return}
+  if(e.target.dataset&&e.target.dataset.extbk!=null&&ext){const p=ext.plan[+e.target.dataset.extbk],v=e.target.value;
+    if(p){if(p.out){p.from=ext.bank;p.to=v}else{p.from=v;p.to=ext.bank}p.on=!!v;p.note=v?`transferência ${p.out?"para":"de"} sua conta ${v}`:`banco ${p.isp}: escolha a conta`;extRender()}return}
   if(e.target.dataset&&e.target.dataset.ext!=null&&ext){const p=ext.plan[+e.target.dataset.ext];if(p){p.on=e.target.checked;extRender()}return}
   if(e.target.id==="exBal"&&ext){ext.setBal=e.target.checked;return}
   if(/^acn_\d+$/.test(e.target.id)&&e.target.tagName==="SELECT"){const i=+e.target.id.slice(4);acReadDraft();e.target.blur();
@@ -7762,11 +7764,14 @@ function extPlan(e){
     if(/sal[aá]rio/.test(k)){const sh=items.find(x=>typeOf(x)==="rec"&&x.cat==="sal"&&closeC(x.cents,cents)&&Math.abs((new Date(x.fell||x.date)-new Date(r.date))/864e5)<=5);
       return {...base,act:sh?"done":"skip",match:sh?sh.id:undefined,note:sh?`já lançado como “${cleanDesc(sh)}”`:"salário: lance pelo holerite (o valor líquido é o do holerite)"}}
     const selfT=r.self||r.who&&me.some(n=>n&&(fold(r.who)===n||fold(r.who).startsWith(n.split(" ").slice(0,2).join(" "))));
-    if(selfT){const bk=ISPB[r.isp]||"", other=bk&&fold(bk)!==fold(e.bank)?bk:"", tg=`transf-${e.bank}-${r.date}-${r.cents}-${r.isp||"x"}`;
+    if(selfT){const bk=ISPB[r.isp]||((cfg.ispb||{})[r.isp])||"", other=bk&&fold(bk)!==fold(e.bank)?bk:"", tg=`transf-${e.bank}-${r.date}-${r.cents}-${r.isp||"x"}`;
       if(other){
         if((cfg.transf||[]).some(t=>t.imp===tg)) return {...base,act:"done",note:`transferência ${out?"para":"de"} ${other} já registrada`};
         return {...base,act:"transf",on:true,from:out?e.bank:other,to:out?other:e.bank,imp:tg,lbl:out?`Para sua conta ${other}`:`Da sua conta ${other}`,note:`transferência ${out?"para":"de"} sua conta ${other} (não é despesa nem receita)`}}
-      return {...base,act:"skip",note:`${out?"transferência para outra conta sua":"transferência de outra conta sua"}${r.isp&&!bk?` (banco ${r.isp})`:""}`}}
+      if(r.isp&&!bk){
+        if((cfg.transf||[]).some(t=>t.imp===tg)) return {...base,act:"done",note:"transferência já registrada"};
+        return {...base,act:"transf",on:false,ask:true,isp:r.isp,out,imp:tg,from:"",to:"",lbl:out?"Para outra conta sua":"De outra conta sua",note:`banco ${r.isp}: escolha a conta`}}
+      return {...base,act:"skip",note:out?"transferência para outra conta sua":"transferência de outra conta sua"}}
     if(/resgate|aplica|cdb|poupan|invest/.test(k+" "+fold(r.det))) return {...base,act:"skip",note:"investimento"};
     if(/fatura|parcelamento/.test(k+" "+fold(r.det))){const b=billPaidBy(e,r,cents);
       if(b&&b.ids.length&&closeC(b.sum,cents)) return {...base,act:"payBill",on:true,ids:b.ids,note:`dá baixa na fatura ${b.card} de ${shortMonth(b.ym)}`};
@@ -7795,6 +7800,8 @@ function extRender(){
   const vis=P.filter(p=>p.act!=="old"), nOld=P.length-vis.length;
   const cnt=p=>p.act!=="skip"&&p.act!=="transf", ins=vis.filter(p=>p.type==="rec"&&cnt(p)).reduce((s,p)=>s+p.cents,0), outs=vis.filter(p=>p.type==="desp"&&cnt(p)).reduce((s,p)=>s+p.cents,0);
   const row=p=>{const[,m,d]=p.date.split("-"), can=p.act==="add"||p.act==="pay"||p.act==="payBill"||p.act==="transf";
+    if(p.ask){const nm=p.out?p.to:p.from;
+      return `<div class="irow ${p.on?"":"off"}"><span class="d">${esc(p.lbl)}</span><span class="v">⇄ ${R(p.cents)}</span><span class="m">${d}/${m} · <select class="acsel" data-extbk="${p.i}" aria-label="Qual conta"><option value="">Qual conta? (ignorar)</option>${ALL_BANKS().filter(b=>fold(b)!==fold(e.bank)).map(b=>`<option ${b===nm?"selected":""}>${esc(b)}</option>`).join("")}</select></span></div>`}
     return `<label class="irow ${p.on?"":can?"off":"exskip"}"><input type="checkbox" data-ext="${p.i}" ${p.on?"checked":""} ${can?"":"disabled"}><span class="d">${esc(p.desc||p.lbl)}</span><span class="v ${p.type==="rec"&&p.act!=="transf"?"pos":""}">${p.act==="transf"?"⇄ ":p.type==="rec"?"+ ":"− "}${R(p.cents)}</span><span class="m">${d}/${m}${p.act==="add"?` · ${esc(catOf(p.cat,p.type).n)} · ${esc(p.pay)}`:p.note?` · ${esc(p.note)}`:""}</span></label>`};
   const nAdd=P.filter(p=>p.on&&p.act==="add").length, nPay=P.filter(p=>p.on&&(p.act==="pay"||p.act==="payBill")).length, nTr=P.filter(p=>p.on&&p.act==="transf").length;
   $("diagSheet").innerHTML=`<div class="grip"></div><h3><span>Extrato ${esc(e.bank)}</span><button type="button" class="x" data-close aria-label="Fechar">✕</button></h3>
@@ -7826,7 +7833,8 @@ async function extApply(btn){
       for(const p of trs) for(const nm of [p.from,p.to]) if(!has(nm)){A.push({id:"a"+Date.now()+Math.random().toString(36).slice(2,5),name:nm,cents:0,auto:true,...at});made.push(nm)}
       const T=[...(cfg.transf||[])];
       for(const p of trs){if(T.some(t=>t.imp===p.imp))continue;T.push({id:"t"+Date.now()+Math.random().toString(36).slice(2,5),ts:midnight(p.date),date:p.date,from:p.from,to:p.to,cents:p.cents,imp:p.imp});n++}
-      await saveCfg({accts:A,transf:T.slice(-400)});}
+      const IS={...(cfg.ispb||{})};trs.forEach(p=>{if(p.ask&&p.isp)IS[p.isp]=p.out?p.to:p.from});
+      await saveCfg({accts:A,transf:T.slice(-400),ispb:IS});}
     ext=null;closeSheets();go("pHome");toast(made.length?`Conta ${made.join(" e ")} criada: informe o saldo dela em Contas`:n?`${n} ${n===1?"movimento":"movimentos"} no app · saldo atualizado`:"Saldo atualizado",true);
   }catch(err){btn.disabled=false;toast("Parou no meio. Abra o extrato de novo: o que já entrou fica marcado.")}
 }
